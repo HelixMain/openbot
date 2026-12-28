@@ -16,10 +16,10 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { avatarFileExtension, isAvatarMimeType, isValidAvatarImage } from "@openbot/contracts/avatar-images";
 import { INPUT_LIMITS } from "@openbot/contracts/input-limits";
-import type { AgentProfileDraft } from "@openbot/contracts/ipc";
+import type { AgentProfileDraft, AgentSidPublic } from "@openbot/contracts/ipc";
 import {
   AGENT_FOLDER_LIMIT,
   AGENT_PROVIDERS,
@@ -82,10 +82,12 @@ import type { AgentModelChange } from "./database/agent-roster";
 import { type OpenBotDatabase, type ProviderSession, stableThreadId } from "./openbot-database";
 import { isPathInside } from "./path-containment";
 import { isRecord } from "./protocol";
+import { applyStoredSid, createStoredSid, parseAgentSidPublic } from "./sid/profile-record";
 import { StoredStateFailure, storedIO, storedSync } from "./stored-state-effects";
 
 type StoredAgent = AgentSummary & { access: AgentAccess; computerUse: boolean };
 type PersistedStoredAgent = Omit<StoredAgent, "avatarUrl" | "provider" | "access" | "computerUse"> & {
+  sid?: AgentSidPublic;
   avatarUrl?: string | null;
   provider?: AgentProviderId;
   access?: AgentAccess;
@@ -382,6 +384,18 @@ export class AgentStore {
       applyAvatarColor(record, input.avatarHue, input.avatarColor);
       if (profileOperationId) yield* this.#profileCreationRecovery.begin(record.id, profileOperationId);
       yield* storedIO(() => mkdir(record.workspacePath, { recursive: true, mode: 0o700 }));
+      if (input.sid !== undefined) {
+        const sid = parseAgentSidPublic(input.sid);
+        if (!sid) throw new Error("Invalid SID.");
+        record.sid = sid;
+      } else {
+        try {
+          record.sid = createStoredSid({ workspacePath: record.workspacePath, name, description });
+        } catch (error) {
+          yield* storedIO(() => rm(record.workspacePath, { recursive: true, force: true }));
+          throw error;
+        }
+      }
       this.#state.agents.unshift(record);
       try {
         this.#persist("agent.created");
@@ -475,7 +489,11 @@ export class AgentStore {
                   errorOnExist: true,
                   force: false,
                   verbatimSymlinks: true,
-                  filter: skipFolderLinksOnWindows(source.workspacePath, windowsFolderLinks),
+                  filter: (sourcePath) => {
+                    if (sourcePath.endsWith(`${sep}.sid`) || sourcePath.includes(`${sep}.sid${sep}`)) return false;
+                    const windows = skipFolderLinksOnWindows(source.workspacePath, windowsFolderLinks);
+                    return windows ? windows(sourcePath) : true;
+                  },
                 }),
               );
               if (sourceAvatar) {
@@ -508,6 +526,12 @@ export class AgentStore {
               this.#requireRoomForAgent();
               record.name = duplicateAgentName(source.name, this.#state.agents);
               yield* renameCopiedFolderEffect(stagedWorkspace, record.workspacePath);
+              yield* storedIO(() => rm(join(record.workspacePath, ".sid"), { recursive: true, force: true }));
+              record.sid = createStoredSid({
+                workspacePath: record.workspacePath,
+                name: record.name,
+                description: record.description,
+              });
               if (sourceAvatar) yield* renameCopiedFolderEffect(stagedAvatarDirectory, avatarDirectory);
               this.#state.agents.unshift(record);
               try {
@@ -617,10 +641,8 @@ export class AgentStore {
     draft = decodeAgentProfileDraft(draft);
     const agent = this.#requireAgent(agentId);
     const previous = { ...agent };
+    applyStoredSid(agent, draft);
     Object.assign(agent, {
-      name: draft.name,
-      title: draft.title,
-      description: draft.description,
       avatarSeed: draft.avatarSeed,
       avatarHue: draft.avatarHue,
       avatarUrl: null,
@@ -843,6 +865,12 @@ export class AgentStore {
       else if (input.chatColor !== undefined) {
         if (!isAvatarColor(input.chatColor)) throw new Error("Invalid chat color.");
         next.chatColor = input.chatColor;
+      }
+      if (input.sid === null) delete next.sid;
+      else if (input.sid !== undefined) {
+        const sid = parseAgentSidPublic(input.sid);
+        if (!sid) throw new Error("Invalid SID.");
+        next.sid = sid;
       }
       if (
         input.usageLimitReturn === null ||
@@ -1941,6 +1969,7 @@ function isStoredAgent(value: unknown): value is PersistedStoredAgent {
     (record.avatarHue === null || isAvatarHue(record.avatarHue)) &&
     (record.avatarColor === undefined || isAvatarColor(record.avatarColor)) &&
     (record.chatColor === undefined || isAvatarColor(record.chatColor)) &&
+    (record.sid === undefined || parseAgentSidPublic(record.sid) !== null) &&
     isMarketplaceSource(record.marketplaceSource)
   );
 }
@@ -2049,6 +2078,8 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
     value.avatarColor === undefined || isAvatarColor(value.avatarColor)
       ? value.avatarColor
       : reset("avatarColor", undefined);
+  const sid = value.sid === undefined ? undefined : parseAgentSidPublic(value.sid);
+  if (value.sid !== undefined && sid === null) repaired.push("sid");
   const chatColor =
     value.chatColor === undefined || isAvatarColor(value.chatColor) ? value.chatColor : reset("chatColor", undefined);
   let marketplaceSource: StoredAgent["marketplaceSource"];
@@ -2072,6 +2103,7 @@ function readStoredAgent(value: unknown): ReadStoredAgent | UnreadableStoredAgen
     name: isString(value.name) ? value.name : reset("name", titleFromId(id)),
     title: isString(value.title) ? value.title : reset("title", ""),
     description: isString(value.description) ? value.description : reset("description", ""),
+    ...(sid == null ? {} : { sid }),
     notifications: isBoolean(value.notifications) ? value.notifications : reset("notifications", true),
     model,
     reasoningEffort: isReasoningEffort(value.reasoningEffort)
