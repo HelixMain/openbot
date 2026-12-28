@@ -294,12 +294,41 @@ export function isAgentMarketplaceSource(value: unknown): value is NonNullable<A
   );
 }
 
+export type SidJsonValue = null | boolean | number | string | SidJsonValue[] | { [key: string]: SidJsonValue };
+export type SidJsonRecord = { [key: string]: SidJsonValue };
+
+export interface AgentSidPublic {
+  schema: "sid-profile/1";
+  npub: string;
+  sid: SidJsonRecord;
+  profile: SidJsonRecord;
+  memory: SidJsonRecord;
+  publicKey: string;
+  receipts: SidJsonRecord[];
+}
+
+export function isAgentSidPublic(value: unknown): value is AgentSidPublic {
+  if (!isDynamicRecord(value)) return false;
+  return (
+    value.schema === "sid-profile/1" &&
+    isString(value.npub) &&
+    value.npub.startsWith("npub1") &&
+    isDynamicRecord(value.sid) &&
+    isDynamicRecord(value.profile) &&
+    isDynamicRecord(value.memory) &&
+    isString(value.publicKey) &&
+    Array.isArray(value.receipts) &&
+    value.receipts.every((receipt) => isDynamicRecord(receipt))
+  );
+}
+
 export interface AgentSummary {
   id: string;
   setupGuide?: true;
   name: string;
   title: string;
   description: string;
+  sid?: AgentSidPublic;
   notifications: boolean;
   provider: AgentProviderId;
   model: AgentModelId;
@@ -405,7 +434,8 @@ function hasAgentSummaryFields(value: DynamicRecord): boolean {
     (value.liveVoice === undefined || isCodexLiveVoice(value.liveVoice)) &&
     (value.spokenVoice === undefined || isSpeechVoice(value.spokenVoice)) &&
     (value.avatarUrl === null || isBoundedString(value.avatarUrl, INPUT_LIMITS.avatarUrl)) &&
-    (value.marketplaceSource === undefined || isAgentMarketplaceSource(value.marketplaceSource))
+    (value.marketplaceSource === undefined || isAgentMarketplaceSource(value.marketplaceSource)) &&
+    (value.sid === undefined || isAgentSidPublic(value.sid))
   );
 }
 
@@ -427,6 +457,7 @@ export interface CreateAgentInput {
   model?: AgentModelId;
   reasoningEffort?: AgentReasoningEffort;
   providerAccountId?: string;
+  sid?: AgentSidPublic;
   operationId?: string;
 }
 
@@ -461,6 +492,7 @@ export interface UpdateAgentInput {
   chatColor?: AvatarColor | null;
   liveVoice?: CodexLiveVoice | null;
   spokenVoice?: SpeechVoice | null;
+  sid?: AgentSidPublic | null;
 }
 
 export interface DuplicateAgentResult {

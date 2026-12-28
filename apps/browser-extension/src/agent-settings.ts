@@ -72,11 +72,12 @@ export function createAgentSettingsApi(request: TeamApiRequest, capabilities: re
       const colors = has(AGENT_COLORS_CAPABILITY);
       const { avatarHue: _avatarHue, ...withoutHue } = fields;
       const profile = colors && avatarColor ? withoutHue : fields;
+      const { sid: _sid, ...teamProfile } = profile;
       if (colors && avatarColor !== undefined)
         await runTeamEffect(setAgentColor(request, { agentId: input.agentId, color: avatarColor }));
       const colourRouted = chatColor !== undefined || (colors && avatarColor !== undefined);
       if (!colourRouted || Object.entries(profile).some(([key, value]) => key !== "agentId" && value !== undefined))
-        await send("PATCH", TEAM_API_ROUTES.agent.one(input.agentId), { ...profile });
+        await send("PATCH", TEAM_API_ROUTES.agent.one(input.agentId), { ...teamProfile });
     },
 
     async setAvatar(agentId: string, image: AvatarImageInput | null): Promise<void> {
