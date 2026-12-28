@@ -1,11 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { buildSidBundle, importSidBundle, SidBundleError, verifySidBundle } from "./bundle";
+import { buildSidBundle, importSidBundle, memoryRoot, SidBundleError, verifySidBundle } from "./bundle";
 import { answerWithCards, checkGrant, compileSidProfile, ReceiptChain } from "./sid-layer";
-import { type CardGroundingPlugin, generateKeyPair, type SidProfileInput } from "./types";
+import {
+  type CardGroundingPlugin,
+  generateKeyPair,
+  type SidMemoryEntry,
+  type SidMemoryRef,
+  type SidProfileInput,
+} from "./types";
 
 const NS_ROOT = "mem/sid/0123456789abcdef";
 const NS_ROOT_HASH = "e".repeat(64);
 const HASH = "a".repeat(64);
+
+const MEM_ENTRIES: SidMemoryEntry[] = [
+  { key: "profile/name", value: "Oracle" },
+  { key: "notes/1", value: "first" },
+];
+const MEM_ROOT = memoryRoot(MEM_ENTRIES);
+if (MEM_ROOT === null) throw new Error("non-empty memory entries must have a root");
+const FIRST_ENTRY = MEM_ENTRIES[0];
+if (FIRST_ENTRY === undefined) throw new Error("MEM_ENTRIES must not be empty");
+
+function makeMemory(entries: SidMemoryEntry[]): SidMemoryRef {
+  return {
+    namespaceSlug: NS_ROOT,
+    namespaceRoot: memoryRoot(entries),
+    locator: "sidmem/v1:test",
+    exportedAt: 1_700_000_000,
+    count: entries.length,
+    entries,
+    payloadSha256: "b".repeat(64),
+  };
+}
 
 function baseSid(): SidProfileInput {
   return {
@@ -115,6 +142,16 @@ describe("SID profile compiler", () => {
       }),
     ).toThrow(/64-hex/);
   });
+
+  it("accepts a namespace with a null root while empty", () => {
+    const profile = compileSidProfile({
+      ...baseSid(),
+      memory: { namespaceSlug: NS_ROOT, namespaceRoot: null, locator: "sidmem/v1:test" },
+    });
+    expect(profile.memory?.namespaceSlug).toBe(NS_ROOT);
+    expect(profile.memory?.namespaceRoot).toBeNull();
+    expect(profile.memory?.locator).toBe("sidmem/v1:test");
+  });
 });
 
 describe("receipt chain", () => {
@@ -208,14 +245,7 @@ describe("portable SID bundle", () => {
     chain.append("create", sid.id, "ok", { version: 1 });
     chain.append("run", sid.id, "ok", { task: "card-grounded answer" });
     chain.append("export", sid.id, "ok", { count: 2 });
-    const memory = {
-      namespaceSlug: NS_ROOT,
-      namespaceRoot: NS_ROOT_HASH,
-      locator: "sidmem/v1:test",
-      exportedAt: 1_700_000_000,
-      count: 2,
-      payloadSha256: "b".repeat(64),
-    };
+    const memory = makeMemory(MEM_ENTRIES);
     const bundle = buildSidBundle(
       { sid, profile, memory, receipts: [...chain.items] },
       keys.privateKey,
@@ -228,7 +258,7 @@ describe("portable SID bundle", () => {
     const imported = importSidBundle(bundle);
     expect(imported.profile.id).toBe(profile.id);
     expect(imported.memory.namespaceSlug).toBe(NS_ROOT);
-    expect(imported.memory.namespaceRoot).toBe(NS_ROOT_HASH);
+    expect(imported.memory.namespaceRoot).toBe(MEM_ROOT);
     expect(imported.receipts).toHaveLength(3);
     const fresh = compileSidProfile(sid);
     expect(fresh.sourceHash).toBe(profile.sourceHash);
@@ -264,14 +294,7 @@ describe("portable SID bundle", () => {
     const profile = compileSidProfile(sid);
     const chain = new ReceiptChain({ privateKey: keys.privateKey, publicKeyDer: keys.publicKeyDer });
     chain.append("create", sid.id);
-    const memory = {
-      namespaceSlug: NS_ROOT,
-      namespaceRoot: NS_ROOT_HASH,
-      locator: "sidmem/v1:test",
-      exportedAt: 1,
-      count: 1,
-      payloadSha256: "c".repeat(64),
-    };
+    const memory = makeMemory([FIRST_ENTRY]);
     const bundle = buildSidBundle(
       { sid, profile, memory, receipts: [...chain.items] },
       keys.privateKey,
@@ -301,14 +324,7 @@ describe("portable SID bundle", () => {
     const profile = compileSidProfile(sid);
     const chain = new ReceiptChain({ privateKey: keys.privateKey, publicKeyDer: keys.publicKeyDer });
     chain.append("create", sid.id);
-    const memory = {
-      namespaceSlug: NS_ROOT,
-      namespaceRoot: NS_ROOT_HASH,
-      locator: "sidmem/v1:test",
-      exportedAt: 1,
-      count: 0,
-      payloadSha256: "d".repeat(64),
-    };
+    const memory = makeMemory([]);
     const bundle = buildSidBundle(
       { sid, profile, memory, receipts: [...chain.items] },
       keys.privateKey,
@@ -316,5 +332,28 @@ describe("portable SID bundle", () => {
     );
     const forged = { ...bundle, signature: "AAAA" };
     expect(() => importSidBundle(forged)).toThrow(SidBundleError);
+  });
+
+  it("accepts an empty memory with a null root and rejects a wrong root", () => {
+    const keys = generateKeyPair();
+    const sid = baseSid();
+    const profile = compileSidProfile(sid);
+    const chain = new ReceiptChain({ privateKey: keys.privateKey, publicKeyDer: keys.publicKeyDer });
+    chain.append("create", sid.id);
+    const empty = makeMemory([]);
+    const bundle = buildSidBundle(
+      { sid, profile, memory: empty, receipts: [...chain.items] },
+      keys.privateKey,
+      keys.publicKeyDer,
+    );
+    expect(verifySidBundle(bundle).ok).toBe(true);
+    expect(importSidBundle(bundle).memory.namespaceRoot).toBeNull();
+    expect(() =>
+      buildSidBundle(
+        { sid, profile, memory: { ...empty, namespaceRoot: "0".repeat(64) }, receipts: [...chain.items] },
+        keys.privateKey,
+        keys.publicKeyDer,
+      ),
+    ).toThrow(SidBundleError);
   });
 });
