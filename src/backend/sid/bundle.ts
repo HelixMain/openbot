@@ -9,6 +9,7 @@ import {
   publicKeyBase64,
   type Receipt,
   type SidBundle,
+  type SidMemoryEntry,
   type SidMemoryRef,
   type SidProfile,
   type SidProfileInput,
@@ -36,13 +37,43 @@ export interface SidBundleInput {
 
 const NS_ROOT = /^mem\/sid\/[0-9a-f]{16}$/;
 
+function sortedEntries(entries: readonly SidMemoryEntry[]): SidMemoryEntry[] {
+  return entries.map((entry) => ({ key: entry.key, value: entry.value })).sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/** SHA-256 of canonical `{entries:[{key,value}]}` or null when empty. */
+export function memoryRoot(entries: readonly SidMemoryEntry[]): string | null {
+  const sorted = sortedEntries(entries);
+  if (sorted.length === 0) return null;
+  return sha256Hex(canonicalJson({ entries: sorted }));
+}
+
+function normalizeMemory(input: SidMemoryRef): SidMemoryRef {
+  const errors: string[] = [];
+  const entries = sortedEntries(input.entries);
+  if (input.count !== entries.length) errors.push("memory.count must equal entries.length");
+  if (input.namespaceSlug === null || !NS_ROOT.test(input.namespaceSlug)) {
+    errors.push("memory.namespaceSlug must be mem/sid/<16-hex>");
+  }
+  if (input.locator === null || !input.locator.startsWith("sidmem/v1:")) {
+    errors.push("memory.locator must be a sidmem/v1 sealed locator");
+  }
+  if (!isHex64(input.payloadSha256)) errors.push("memory.payloadSha256 must be 64-hex");
+  if (!Number.isInteger(input.exportedAt)) errors.push("memory.exportedAt must be an integer");
+  const root = memoryRoot(entries);
+  if (input.namespaceRoot !== root) errors.push("memory.namespaceRoot does not match entries");
+  if (errors.length) throw new SidBundleError(errors);
+  return { ...input, entries, count: entries.length, namespaceRoot: root };
+}
+
 export function buildSidBundle(input: SidBundleInput, privateKey: KeyObject, publicKeyDer: Buffer): SidBundle {
+  const memory = normalizeMemory(input.memory);
   const publicKey = publicKeyBase64(publicKeyDer);
   const payload = {
     schema: "sid-bundle/1" as const,
     sid: input.sid,
     profile: input.profile,
-    memory: input.memory,
+    memory,
     receipts: input.receipts,
   };
   const bundleHash = sha256Hex(canonicalJson(payload));
@@ -53,7 +84,7 @@ export function buildSidBundle(input: SidBundleInput, privateKey: KeyObject, pub
     signature: signHash(bundleHash, privateKey),
     sid: input.sid,
     profile: input.profile,
-    memory: input.memory,
+    memory,
     receipts: input.receipts,
   };
 }
@@ -68,17 +99,28 @@ export function verifySidBundle(bundle: SidBundle, expectedPublicKey?: string): 
   if (bundle.memory.namespaceSlug === null || !NS_ROOT.test(bundle.memory.namespaceSlug)) {
     errors.push("memory.namespaceSlug must be mem/sid/<16-hex>");
   }
-  if (!isHex64(bundle.memory.namespaceRoot)) {
-    errors.push("memory.namespaceRoot must be 64-hex");
-  }
   if (bundle.memory.locator === null || !bundle.memory.locator.startsWith("sidmem/v1:")) {
     errors.push("memory.locator must be a sidmem/v1 sealed locator");
   }
   if (!Number.isInteger(bundle.memory.count) || bundle.memory.count < 0) {
     errors.push("memory.count must be a non-negative integer");
   }
+  if (!Array.isArray(bundle.memory.entries) || bundle.memory.entries.length !== bundle.memory.count) {
+    errors.push("memory.entries must be an array with the same length as count");
+  }
+  const root = memoryRoot(bundle.memory.entries ?? []);
+  if (root === null) {
+    if (bundle.memory.namespaceRoot !== null) {
+      errors.push("empty memory must have a null namespaceRoot");
+    }
+  } else if (bundle.memory.namespaceRoot !== root) {
+    errors.push("memory.namespaceRoot does not match entries");
+  }
   if (!isHex64(bundle.memory.payloadSha256)) {
     errors.push("memory.payloadSha256 must be 64-hex");
+  }
+  if (!Number.isInteger(bundle.memory.exportedAt)) {
+    errors.push("memory.exportedAt must be an integer");
   }
   if (bundle.profile.id !== bundle.sid.id) errors.push("profile.id and sid.id differ");
   if (bundle.profile.version !== bundle.sid.version) errors.push("profile.version and sid.version differ");

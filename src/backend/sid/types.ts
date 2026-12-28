@@ -200,9 +200,15 @@ export interface SidMemoryTarget {
   locator: string | null;
 }
 
+export interface SidMemoryEntry {
+  key: string;
+  value: string;
+}
+
 export interface SidMemoryRef extends SidMemoryTarget {
   exportedAt: number;
   count: number;
+  entries: SidMemoryEntry[];
   payloadSha256: string;
 }
 

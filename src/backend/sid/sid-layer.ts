@@ -119,13 +119,15 @@ function compileMemory(value: unknown): SidProfile["memory"] {
   const namespaceSlug = optionalString(value.namespaceSlug, "memory.namespaceSlug");
   const namespaceRoot = optionalString(value.namespaceRoot, "memory.namespaceRoot");
   const locator = optionalString(value.locator, "memory.locator");
-  if (namespaceSlug === null || namespaceRoot === null || locator === null) {
-    throw new Error("memory.namespaceSlug/namespaceRoot/locator are required together");
+  if (namespaceSlug === null || locator === null) {
+    throw new Error("memory.namespaceSlug/locator are required");
   }
   if (!/^mem\/sid\/[0-9a-f]{16}$/.test(namespaceSlug)) {
     throw new Error("memory.namespaceSlug must be mem/sid/<16-hex>");
   }
-  if (!isHex64(namespaceRoot)) throw new Error("memory.namespaceRoot must be 64-hex");
+  if (namespaceRoot !== null && !isHex64(namespaceRoot)) {
+    throw new Error("memory.namespaceRoot must be 64-hex or null while empty");
+  }
   const extra = Object.keys(value).filter((key) => !["namespaceSlug", "namespaceRoot", "locator"].includes(key));
   if (extra.length) throw new Error(`memory has unknown fields: ${extra.join(", ")}`);
   return { namespaceSlug, namespaceRoot, locator };
