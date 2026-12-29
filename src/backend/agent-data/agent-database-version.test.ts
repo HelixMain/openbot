@@ -24,13 +24,10 @@ const children: ChildProcess[] = [];
 const opened: AgentTables[] = [];
 
 function stdioHost(): AgentDatabaseHostProcess {
-  const child = spawn(
-    process.platform === "win32" ? "node.exe" : "node",
-    ["--disable-warning=ExperimentalWarning", HOST],
-    {
-      stdio: ["pipe", "pipe", "inherit"],
-    },
-  );
+  // Node 22.14 node:sqlite has no setAuthorizer. Bun 1.5 does, so the host runs there.
+  const child = spawn("bun", [HOST], {
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   children.push(child);
   const listeners: ((message: AgentDatabaseHostMessage) => void)[] = [];
   createInterface({ input: child.stdout }).on("line", (line) => {

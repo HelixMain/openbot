@@ -1,10 +1,18 @@
+import { fileURLToPath } from "node:url";
 import solidPlugin from "@solidjs/vite-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
 import { TEST_TIMEOUT_MS } from "./src/backend/test-deadlines";
 import BalancedSequencer from "./tools/vitest/balanced-sequencer";
 
+const zodNamedExport = fileURLToPath(new URL("./tools/vitest/zod-named-export.ts", import.meta.url));
+
 export default defineConfig({
   plugins: [solidPlugin()],
+  resolve: {
+    alias: {
+      zod: zodNamedExport,
+    },
+  },
   test: {
     execArgv: ["--disable-warning=ExperimentalWarning"],
     globals: true,

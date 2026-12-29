@@ -1,0 +1,13 @@
+{
+  "name": "@openbot/sid-agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Portable SID identity for an OpenBot agent. Offline. Not wired into the live profile save path.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --test src/agentSid.test.ts"
+  }
+}
