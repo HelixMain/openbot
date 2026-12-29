@@ -1,11 +1,19 @@
+import { fileURLToPath } from "node:url";
 import solidPlugin from "@solidjs/vite-plugin";
 import { configDefaults, defineConfig } from "vitest/config";
 import { DOM_TESTS, EXCLUDED_TESTS, FULL_RUN_INPUTS, NODE_TESTS, RENDERER_TESTS } from "./tools/vitest/test-files";
 
 const TEST_TIMEOUT_MS = 20_000;
 
+const zodNamedExport = fileURLToPath(new URL("./tools/vitest/zod-named-export.ts", import.meta.url));
+
 export default defineConfig({
   plugins: [solidPlugin()],
+  resolve: {
+    alias: {
+      zod: zodNamedExport,
+    },
+  },
   test: {
     execArgv: ["--disable-warning=ExperimentalWarning"],
     restoreMocks: true,

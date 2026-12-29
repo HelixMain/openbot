@@ -552,7 +552,9 @@ async function checkQueryPages(tables: AgentTables) {
 }
 
 function stdioHost(args: string[], readyDelayMs = 0, replyDelayMs = 0): AgentDatabaseHostProcess {
-  const child = spawn(process.platform === "win32" ? "node.exe" : "node", args, {
+  // The real host file needs bun: Node 22.14 node:sqlite has no setAuthorizer.
+  const usesHost = args.includes(HOST);
+  const child = spawn(usesHost ? "bun" : process.platform === "win32" ? "node.exe" : "node", usesHost ? [HOST] : args, {
     stdio: ["pipe", "pipe", "inherit"],
   });
   children.push(child);
