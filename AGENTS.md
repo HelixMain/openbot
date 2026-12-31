@@ -434,3 +434,13 @@ They describe the enforced syntax, fixture behavior, and reasons for removed rul
   or `@ts-ignore`; disables rules through `biome.json` overrides or removes a GritQL plugin; widens
   a boundary to `any` or `unknown`; or uses an assertion to bypass a checker. Fix the domain issue,
   or explain why the rule is wrong and let the developer decide.
+
+## NostLink overlay (fork-local, not upstream)
+
+This fork is the NostLink HQ instance. Read [NOSTLINK.md](NOSTLINK.md) — the
+binding NostLink eco manual — before NostLink work here. Upstream OpenBot
+branding/code stays as-is for cherry-pick compatibility; NostLink rules
+(per-agent identity, null fail-closed, no vendor names in public text,
+palette ink `#0B2E35` / coral `#FF5A3C` / amber `#FFC24B` / paper `#F7F3EA`)
+apply to NostLink surfaces built on top. All NostLink pushes go to the
+HelixMain GitHub account, fast-forward only.
