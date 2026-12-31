@@ -56,3 +56,16 @@ keys
 /TASKS.md
 
 .openbot/
+
+# Secret/auth files - never commit (secret sweep 2026-12-31)
+!.env.sample
+!.env.template
+*.pfx
+id_rsa*
+id_ed25519*
+id_ecdsa*
+credentials.json
+*service-account*.json
+.npmrc
+.pypirc
+.env.keys
